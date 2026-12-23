@@ -67,9 +67,17 @@
 
         .hud-stats {
             display: flex;
-            gap: 12px;
+            flex-wrap: wrap;
+            gap: 8px 12px;
             align-items: center;
-            font-size: clamp(9px, 2.2vw, 12px);
+            justify-content: space-between;
+            width: 100%;
+            font-size: clamp(8px, 2.4vw, 12px);
+        }
+
+        .stat-claimed,
+        .stat-lives {
+            white-space: nowrap;
         }
 
         .stat-claimed {
@@ -78,6 +86,12 @@
 
         .stat-lives {
             color: #ffaa00;
+        }
+
+        .hud-buttons {
+            display: flex;
+            gap: 6px;
+            align-items: center;
         }
 
         .btn-small {
@@ -90,11 +104,23 @@
             padding: 6px 8px;
             cursor: pointer;
             transition: all 0.15s ease;
+            white-space: nowrap;
         }
 
         .btn-small:hover, .btn-small:active {
             background: #00f0ff;
             color: #000;
+        }
+
+        @media (max-width: 520px) {
+            .hud-stats {
+                gap: 6px 8px;
+                font-size: 8px;
+            }
+            .btn-small {
+                font-size: 8px;
+                padding: 5px 6px;
+            }
         }
 
         /* Playfield Wrapper */
@@ -226,7 +252,7 @@
             line-height: 1.5;
         }
 
-        /* Overlays (Victory, Game Over, Start) */
+        /* Overlays (Victory, Game Over, Start, Pause) */
         .overlay {
             position: absolute;
             inset: 0;
@@ -309,9 +335,11 @@
         <div class="hud-stats">
             <span class="stat-claimed" id="hud-claimed">CLAIMED: 0% / 75%</span>
             <span class="stat-lives" id="hud-lives">LIVES: 3</span>
-            <button class="btn-small" id="btn-pause" title="Pause / Resume Game (P or Esc)">PAUSE</button>
-            <button class="btn-small" id="btn-sound" title="Toggle Retro Audio">SFX: ON</button>
-            <button class="btn-small" id="btn-help">?</button>
+            <div class="hud-buttons">
+                <button class="btn-small" id="btn-pause" title="Pause Game (P / Esc)">PAUSE</button>
+                <button class="btn-small" id="btn-sound" title="Toggle Retro Audio">SFX: ON</button>
+                <button class="btn-small" id="btn-help">?</button>
+            </div>
         </div>
     </div>
 
@@ -328,6 +356,13 @@
                 AVOID THE <span class="highlight-pink">QIX</span> &amp; PERIMETER <span style="color:#ffaa00;">SPARX</span>!
             </p>
             <button class="btn-arcade" id="btn-start">PRESS START</button>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div class="overlay hidden" id="pause-overlay" style="background: rgba(0, 0, 0, 0.72);">
+            <h2 style="color:#00f0ff; text-shadow: 2px 2px #ff00aa;">PAUSED</h2>
+            <p>PRESS <span class="highlight-green">P</span> / <span class="highlight-green">ESC</span> OR TAP RESUME TO CONTINUE.</p>
+            <button class="btn-arcade" id="btn-resume">RESUME</button>
         </div>
 
         <!-- Victory Screen Overlay -->
@@ -348,13 +383,6 @@
             <p>THE QIX OR SPARX SHATTERED YOUR MARKER BEFORE YOU REACHED 75%!</p>
             <button class="btn-arcade" id="btn-retry">INSERT COIN TO RETRY</button>
         </div>
-
-        <!-- Pause Overlay -->
-        <div class="overlay hidden" id="pause-overlay" style="background: rgba(0, 0, 0, 0.72);">
-            <h2 style="color:#00f0ff; text-shadow: 2px 2px #ff00aa;">PAUSED</h2>
-            <p>PRESS <span class="highlight-green">P</span>, <span class="highlight-green">ESC</span>, OR CLICK RESUME TO CONTINUE.</p>
-            <button class="btn-arcade" id="btn-resume">RESUME</button>
-        </div>
     </div>
 
     <!-- Coordinate Reveal Bar (Locked Until Level Clear) -->
@@ -365,7 +393,7 @@
 
     <!-- Collapsible Instructions -->
     <div id="instructions-panel">
-        <span class="highlight-cyan">HOW TO PLAY:</span> Use <span class="highlight-green">Arrow Keys / WASD</span>, <span class="highlight-green">D-Pad</span>, or <span class="highlight-green">Swipe/Drag</span> on screen. Move along the white/cyan border safely, then push into the black void to draw a cyan Stix line and reconnect to any safe edge. Coordinates unlock on beating the level at 75%!
+        <span class="highlight-cyan">HOW TO PLAY:</span> Use <span class="highlight-green">Arrow Keys / WASD</span>, <span class="highlight-green">D-Pad</span>, or <span class="highlight-green">Swipe Anywhere</span> on screen. Move along the white border safely, then push into the black void to draw a cyan Stix line and reconnect to any safe edge. Beat the level at 75% to unlock the coordinates!
     </div>
 
     <!-- On-Screen Touch / Mouse Controls -->
@@ -383,7 +411,7 @@
         </div>
         <div class="action-area">
             <div class="control-hint">
-                ARROWS / WASD<br>OR DRAG ON GRID<br>TO DRAW STIX
+                ARROWS / WASD<br>OR SWIPE ANYWHERE<br>TO DRAW STIX
             </div>
         </div>
     </div>
@@ -427,7 +455,6 @@ function resolveTargetCoordinates(includeFull = false) {
     const shift = GEOCACHE_CONFIG.offsetShift;
     const decodeSeq = (arr) => arr.map((d) => String(decodeShiftedDigit(d, shift))).join("");
 
-    // Piecewise assembly of North and West components
     const nDegStr = decodeSeq(GEOCACHE_CONFIG.northDegEncoded);
     const nRawMin = decodeSeq(GEOCACHE_CONFIG.northMinEncoded);
     const nMinFormatted = `${nRawMin.slice(0, 2)}.${nRawMin.slice(2)}`;
@@ -461,26 +488,20 @@ function resolveTargetCoordinates(includeFull = false) {
     const GRID_W = 160;
     const GRID_H = 120;
 
-    // Cell states in the playfield matrix:
-    // 0 = Unclaimed void (Black)
-    // 1 = Safe Border / Claimed Perimeter Edge
-    // 2 = Claimed Interior Fill
-    // 3 = Active Stix trail being drawn by player
+    // Cell states: 0 = Unclaimed void, 1 = Safe Border, 2 = Claimed Interior, 3 = Active Stix trail
     let grid = new Uint8Array(GRID_W * GRID_H);
-    let fillColors = new Uint8Array(GRID_W * GRID_H); // Stores palette index per claimed region
+    let fillColors = new Uint8Array(GRID_W * GRID_H);
 
-    // Arcade Color Palettes for Claimed Territories
     const TERRITORY_PALETTES = [
-        { fill: "#3a005c", grid: "#ff00aa" }, // Neon Magenta
-        { fill: "#002b59", grid: "#00aaff" }, // Electric Blue
-        { fill: "#592200", grid: "#ff7700" }, // Arcade Orange
-        { fill: "#00472b", grid: "#00ff88" }  // Retro Emerald
+        { fill: "#3a005c", grid: "#ff00aa" },
+        { fill: "#002b59", grid: "#00aaff" },
+        { fill: "#592200", grid: "#ff7700" },
+        { fill: "#00472b", grid: "#00ff88" }
     ];
 
     // Game State Variables
     let gameState = "START"; // START, PLAYING, HIT_PAUSE, VICTORY, GAMEOVER
     let isPaused = false;
-    let stateBeforePause = "PLAYING";
     let lives = 3;
     let claimedPercent = 0;
     let coordsUnlocked = false;
@@ -498,14 +519,15 @@ function resolveTargetCoordinates(includeFull = false) {
         stixPath: [],
         dir: null,
         moveAccumulator: 0,
-        speed: 44, // grid cells per second
-        invulnTimer: 0 // respawn grace period in seconds
+        speed: 44,
+        invulnTimer: 0
     };
 
-    // Sparx Enemies (Patrol perimeter edges)
+    // Enemies
     let sparxList = [];
-
-    // Swirling Geometric Qix Enemy (Oscillating multi-line vector entity)
+    const MAX_SPARX = 6;
+    const SPARX_SPAWN_INTERVAL = 30; // seconds
+    let sparxSpawnTimer = 0;
     const qix = {
         x: GRID_W / 2,
         y: GRID_H / 2,
@@ -517,7 +539,7 @@ function resolveTargetCoordinates(includeFull = false) {
         hue: 0
     };
 
-    // Visual Effects: Particles, Floating Score Popups, and Fuse Spark
+    // Visual Effects
     let particles = [];
     let popups = [];
     let fuseEffect = null;
@@ -525,8 +547,9 @@ function resolveTargetCoordinates(includeFull = false) {
     // Input Tracking
     const keys = { UP: false, DOWN: false, LEFT: false, RIGHT: false };
     let touchStartPos = null;
+    let activeTouchId = null;
 
-    // Web Audio Synthesizer for 1981 Arcade Sound Effects
+    // Web Audio Synthesizer
     let audioCtx = null;
     function playTone(freq, duration, type = "square", slideTo = null, vol = 0.08) {
         if (!soundEnabled) return;
@@ -575,42 +598,30 @@ function resolveTargetCoordinates(includeFull = false) {
     const coordBar = document.getElementById("coord-bar");
     const coordDisplay = document.getElementById("coord-display");
     const victoryCoords = document.getElementById("victory-coords");
-
-    const startOverlay = document.getElementById("start-overlay");
-    const victoryOverlay = document.getElementById("victory-overlay");
-    const gameoverOverlay = document.getElementById("gameover-overlay");
-    const pauseOverlay = document.getElementById("pause-overlay");
     const btnPause = document.getElementById("btn-pause");
 
+    const startOverlay = document.getElementById("start-overlay");
+    const pauseOverlay = document.getElementById("pause-overlay");
+    const victoryOverlay = document.getElementById("victory-overlay");
+    const gameoverOverlay = document.getElementById("gameover-overlay");
+
     /**
-     * Toggle pause state during active gameplay (PLAYING or HIT_PAUSE).
+     * Toggle pause state during active gameplay
      */
     function togglePause() {
         if (gameState !== "PLAYING" && gameState !== "HIT_PAUSE") return;
-
         isPaused = !isPaused;
+        btnPause.textContent = isPaused ? "RESUME" : "PAUSE";
         if (isPaused) {
-            stateBeforePause = gameState;
             keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
             touchStartPos = null;
+            activeTouchId = null;
             document.querySelectorAll(".dpad-btn.active").forEach((btn) => btn.classList.remove("active"));
-            btnPause.textContent = "RESUME";
             pauseOverlay.classList.remove("hidden");
         } else {
-            gameState = stateBeforePause;
-            btnPause.textContent = "PAUSE";
             pauseOverlay.classList.add("hidden");
+            lastTime = 0;
         }
-    }
-
-    /**
-     * Reset pause flags and UI when starting or restarting a game.
-     */
-    function resetPauseState() {
-        isPaused = false;
-        stateBeforePause = "PLAYING";
-        btnPause.textContent = "PAUSE";
-        pauseOverlay.classList.add("hidden");
     }
 
     /**
@@ -627,7 +638,7 @@ function resolveTargetCoordinates(includeFull = false) {
 
         if (justUnlocked) {
             coordBar.classList.remove("flash");
-            void coordBar.offsetWidth; // trigger reflow
+            void coordBar.offsetWidth;
             coordBar.classList.add("flash");
             sfxUnlock();
         }
@@ -639,7 +650,9 @@ function resolveTargetCoordinates(includeFull = false) {
     function initGame() {
         grid.fill(0);
         fillColors.fill(0);
-        resetPauseState();
+        isPaused = false;
+        btnPause.textContent = "PAUSE";
+        pauseOverlay.classList.add("hidden");
         lives = 3;
         claimedPercent = 0;
         coordsUnlocked = false;
@@ -649,7 +662,6 @@ function resolveTargetCoordinates(includeFull = false) {
         popups = [];
         fuseEffect = null;
 
-        // Build outer safe border (1 cell thick)
         for (let x = 0; x < GRID_W; x++) {
             grid[x] = 1;
             grid[(GRID_H - 1) * GRID_W + x] = 1;
@@ -659,7 +671,6 @@ function resolveTargetCoordinates(includeFull = false) {
             grid[y * GRID_W + (GRID_W - 1)] = 1;
         }
 
-        // Reset Player to bottom center border
         player.x = Math.floor(GRID_W / 2);
         player.y = GRID_H - 1;
         player.lastSafeX = player.x;
@@ -669,18 +680,17 @@ function resolveTargetCoordinates(includeFull = false) {
         player.moveAccumulator = 0;
         player.invulnTimer = 0;
 
-        // Place Qix safely in upper-center unclaimed space
         qix.x = GRID_W / 2;
         qix.y = GRID_H * 0.42;
         qix.vx = (Math.random() > 0.5 ? 1 : -1) * 28;
         qix.vy = 21;
         qix.history = [];
 
-        // Spawn 2 perimeter Sparx at top corners
         sparxList = [
             { x: 0, y: 0, prevX: 1, prevY: 0, accum: 0, speed: 30 },
             { x: GRID_W - 1, y: 0, prevX: GRID_W - 2, prevY: 0, accum: 0, speed: 30 }
         ];
+        sparxSpawnTimer = 0;
 
         updateHUD();
         updateCoordinateHUD(false);
@@ -719,72 +729,64 @@ function resolveTargetCoordinates(includeFull = false) {
     }
 
     /**
-     * Safely relocates a Sparx to the nearest valid walkable border cell
-     * that is at least `minDist` grid cells away from the player (and
-     * preferably separated from other Sparx). Falls back to the valid
-     * border cell farthest from the player if no cell meets `minDist`.
+     * Relocates a Sparx to a valid walkable border cell safely away from the player
+     * (and preferably spread out from other Sparx).
      */
     function relocateSparxSafely(sp, minDist = 28) {
-        let bestSafeX = -1;
-        let bestSafeY = -1;
-        let bestSafeScore = Infinity;
-
-        let farthestX = sp.x;
-        let farthestY = sp.y;
-        let farthestDist = -1;
+        const candidates = [];
+        let farthest = null;
+        let maxDist = -1;
 
         for (let y = 0; y < GRID_H; y++) {
             for (let x = 0; x < GRID_W; x++) {
                 if (!isWalkableBorder(x, y)) continue;
-
                 const distToPlayer = Math.hypot(x - player.x, y - player.y);
-                if (distToPlayer > farthestDist) {
-                    farthestDist = distToPlayer;
-                    farthestX = x;
-                    farthestY = y;
+
+                if (distToPlayer > maxDist) {
+                    maxDist = distToPlayer;
+                    farthest = { x, y };
                 }
 
                 if (distToPlayer >= minDist) {
-                    const distToOld = Math.hypot(x - sp.x, y - sp.y);
-                    // Penalize cells too close to other Sparx so they stay spread out
-                    let crowdPenalty = 0;
+                    let farFromOthers = true;
                     for (const other of sparxList) {
                         if (other === sp) continue;
-                        const dOther = Math.hypot(x - other.x, y - other.y);
-                        if (dOther < 16) {
-                            crowdPenalty += (16 - dOther) * 3;
+                        if (Math.hypot(x - other.x, y - other.y) < 18) {
+                            farFromOthers = false;
+                            break;
                         }
                     }
-                    const score = distToOld + crowdPenalty;
-                    if (score < bestSafeScore) {
-                        bestSafeScore = score;
-                        bestSafeX = x;
-                        bestSafeY = y;
-                    }
+                    candidates.push({ x, y, preferred: farFromOthers });
                 }
             }
         }
 
-        const targetX = bestSafeX !== -1 ? bestSafeX : farthestX;
-        const targetY = bestSafeY !== -1 ? bestSafeY : farthestY;
+        const preferred = candidates.filter((c) => c.preferred);
+        let chosen = null;
+        if (preferred.length > 0) {
+            chosen = preferred[Math.floor(Math.random() * preferred.length)];
+        } else if (candidates.length > 0) {
+            chosen = candidates[Math.floor(Math.random() * candidates.length)];
+        } else if (farthest) {
+            chosen = farthest;
+        }
 
-        sp.x = targetX;
-        sp.y = targetY;
-        sp.prevX = targetX;
-        sp.prevY = targetY;
-        sp.accum = 0;
+        if (chosen) {
+            sp.prevX = chosen.x;
+            sp.prevY = chosen.y;
+            sp.x = chosen.x;
+            sp.y = chosen.y;
+        }
     }
 
     /**
      * Flood-fill algorithm to claim the smaller enclosed region when a Stix line completes
      */
     function claimTerritory() {
-        // Convert Stix trail (3) temporarily to border (1)
         for (const pt of player.stixPath) {
             grid[idx(pt.x, pt.y)] = 1;
         }
 
-        // Find connected components of unclaimed (0) cells
         const visited = new Uint8Array(GRID_W * GRID_H);
         const components = [];
 
@@ -811,7 +813,6 @@ function resolveTargetCoordinates(includeFull = false) {
                             containsQix = true;
                         }
 
-                        // 4-way flood fill
                         const neighbors = [
                             [cx + 1, cy],
                             [cx - 1, cy],
@@ -833,11 +834,8 @@ function resolveTargetCoordinates(includeFull = false) {
             }
         }
 
-        // Determine which component(s) to claim:
-        // Claim all regions that do NOT contain the Qix; if somehow Qix wasn't detected,
-        // claim the smaller region(s).
         let cellsToFill = [];
-        const nonQixComps = components.filter(c => !c.containsQix);
+        const nonQixComps = components.filter((c) => !c.containsQix);
 
         if (nonQixComps.length > 0 && nonQixComps.length < components.length) {
             for (const c of nonQixComps) {
@@ -853,13 +851,11 @@ function resolveTargetCoordinates(includeFull = false) {
         const paletteIdx = regionCounter % TERRITORY_PALETTES.length;
         regionCounter++;
 
-        // Fill claimed cells with state 2
         for (const cellIdx of cellsToFill) {
             grid[cellIdx] = 2;
             fillColors[cellIdx] = paletteIdx;
         }
 
-        // Any interior border cell (1) no longer adjacent to unclaimed (0) becomes filled (2)
         for (let y = 1; y < GRID_H - 1; y++) {
             for (let x = 1; x < GRID_W - 1; x++) {
                 const i = idx(x, y);
@@ -870,7 +866,6 @@ function resolveTargetCoordinates(includeFull = false) {
             }
         }
 
-        // Recalculate total claimed percentage
         const innerTotal = (GRID_W - 2) * (GRID_H - 2);
         let claimedCount = 0;
         for (let y = 1; y < GRID_H - 1; y++) {
@@ -885,7 +880,6 @@ function resolveTargetCoordinates(includeFull = false) {
         claimedPercent = Math.min(100, Math.floor((claimedCount / innerTotal) * 100));
         const gained = Math.max(1, claimedPercent - prevPercent);
 
-        // Spawn celebratory arcade particles & score popup
         spawnClaimParticles(player.x, player.y, TERRITORY_PALETTES[paletteIdx].grid);
         popups.push({
             x: player.x,
@@ -900,20 +894,17 @@ function resolveTargetCoordinates(includeFull = false) {
         player.stixPath = [];
         player.lastSafeX = player.x;
         player.lastSafeY = player.y;
-
-        // Brief post-claim grace window in case a Sparx was traveling along the border nearby
         player.invulnTimer = Math.max(player.invulnTimer, 0.45);
 
-        // Immediately relocate any Sparx swallowed inside the newly claimed territory
+        // Relocate any swallowed Sparx safely away from the player
         for (const sp of sparxList) {
-            if (!isWalkableBorder(sp.x, sp.y)) {
-                relocateSparxSafely(sp);
+            if (!isWalkableBorder(sp.x, sp.y) || Math.hypot(sp.x - player.x, sp.y - player.y) < 10) {
+                relocateSparxSafely(sp, 28);
             }
         }
 
         updateHUD();
 
-        // Check Victory Condition (only unlock coordinates on beating the level)
         if (claimedPercent >= GEOCACHE_CONFIG.targetClaimPercent) {
             coordsUnlocked = true;
             updateCoordinateHUD(true);
@@ -940,17 +931,11 @@ function resolveTargetCoordinates(includeFull = false) {
         if (gameState !== "PLAYING" || player.invulnTimer > 0) return;
         sfxDeath();
 
-        // Clear incomplete Stix trail
         for (const pt of player.stixPath) {
             if (grid[idx(pt.x, pt.y)] === 3) {
                 grid[idx(pt.x, pt.y)] = 0;
             }
         }
-
-        // Clear any held keyboard/touch/D-pad input so the player cannot get stuck in a loop
-        keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
-        touchStartPos = null;
-        document.querySelectorAll(".dpad-btn.active").forEach((btn) => btn.classList.remove("active"));
 
         fuseEffect = { x: hitX, y: hitY, timer: 0.65 };
         spawnClaimParticles(hitX, hitY, "#ff2244");
@@ -960,11 +945,12 @@ function resolveTargetCoordinates(includeFull = false) {
 
         player.isDrawing = false;
         player.stixPath = [];
-        player.moveAccumulator = 0;
         player.x = player.lastSafeX;
         player.y = player.lastSafeY;
+        player.moveAccumulator = 0;
+        player.invulnTimer = 1.6;
+        keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
 
-        // Ensure reset spot is still a valid border; if not, snap to nearest walkable border
         if (!isWalkableBorder(player.x, player.y)) {
             let bestDist = Infinity;
             for (let y = 0; y < GRID_H; y++) {
@@ -983,43 +969,19 @@ function resolveTargetCoordinates(includeFull = false) {
             player.lastSafeY = player.y;
         }
 
-        // Push/relocate any Sparx too close to the respawn cell so immediate re-overlap can't occur
-        const minSeparation = 18;
+        // Push nearby Sparx away from the player's respawn border
         for (const sp of sparxList) {
-            const manhattan = Math.abs(sp.x - player.x) + Math.abs(sp.y - player.y);
-            if (manhattan < minSeparation) {
-                let bestScore = -1;
-                let bx = sp.x;
-                let by = sp.y;
-                for (let y = 0; y < GRID_H; y++) {
-                    for (let x = 0; x < GRID_W; x++) {
-                        if (isWalkableBorder(x, y)) {
-                            const distToPlayer = Math.abs(x - player.x) + Math.abs(y - player.y);
-                            const score = distToPlayer >= minSeparation ? 10000 - Math.abs(distToPlayer - 35) : distToPlayer;
-                            if (score > bestScore) {
-                                bestScore = score;
-                                bx = x;
-                                by = y;
-                            }
-                        }
-                    }
-                }
-                sp.prevX = bx;
-                sp.prevY = by;
-                sp.x = bx;
-                sp.y = by;
-                sp.accum = 0;
+            if (Math.hypot(sp.x - player.x, sp.y - player.y) < 18) {
+                relocateSparxSafely(sp, 28);
             }
         }
 
         if (lives <= 0) {
-            player.invulnTimer = 0;
             gameState = "GAMEOVER";
             setTimeout(() => {
                 gameoverOverlay.classList.remove("hidden");
             }, 500);
         } else {
-            player.invulnTimer = 1.6;
             gameState = "HIT_PAUSE";
             hitPauseTimer = 0.7;
         }
@@ -1043,14 +1005,12 @@ function resolveTargetCoordinates(includeFull = false) {
         const targetState = grid[idx(nx, ny)];
 
         if (!player.isDrawing) {
-            // Currently on safe border (state 1)
             if (targetState === 1 && isWalkableBorder(nx, ny)) {
                 player.x = nx;
                 player.y = ny;
                 player.lastSafeX = nx;
                 player.lastSafeY = ny;
             } else if (targetState === 0) {
-                // Venture into unclaimed black void -> start drawing Stix!
                 player.isDrawing = true;
                 player.stixPath = [{ x: player.x, y: player.y }, { x: nx, y: ny }];
                 grid[idx(nx, ny)] = 3;
@@ -1059,9 +1019,7 @@ function resolveTargetCoordinates(includeFull = false) {
                 sfxDrawTick();
             }
         } else {
-            // Currently drawing a cyan Stix trail
             if (targetState === 3) {
-                // Cannot cross your own unfinished Stix trail!
                 return;
             } else if (targetState === 0) {
                 player.x = nx;
@@ -1070,7 +1028,6 @@ function resolveTargetCoordinates(includeFull = false) {
                 grid[idx(nx, ny)] = 3;
                 sfxDrawTick();
             } else if (targetState === 1) {
-                // Reconnected to safe border -> Claim enclosed territory!
                 player.x = nx;
                 player.y = ny;
                 player.stixPath.push({ x: nx, y: ny });
@@ -1080,20 +1037,50 @@ function resolveTargetCoordinates(includeFull = false) {
     }
 
     /**
+     * Spawn up to 2 additional Sparx safely on the perimeter, capped at MAX_SPARX
+     */
+    function spawnExtraSparx(count = 2) {
+        let spawned = 0;
+        for (let i = 0; i < count; i++) {
+            if (sparxList.length >= MAX_SPARX) break;
+            const newSparx = {
+                x: Math.floor(GRID_W / 2),
+                y: 0,
+                prevX: Math.floor(GRID_W / 2),
+                prevY: 0,
+                accum: 0,
+                speed: 30
+            };
+            relocateSparxSafely(newSparx, 28);
+            sparxList.push(newSparx);
+            spawned++;
+        }
+        if (spawned > 0) {
+            playTone(580, 0.12, "sawtooth", 340, 0.06);
+        }
+    }
+
+    /**
      * Update patrolling Sparx along walkable perimeter borders
      */
     function updateSparx(dt) {
+        if (sparxList.length < MAX_SPARX) {
+            sparxSpawnTimer += dt;
+            if (sparxSpawnTimer >= SPARX_SPAWN_INTERVAL) {
+                sparxSpawnTimer -= SPARX_SPAWN_INTERVAL;
+                spawnExtraSparx(2);
+            }
+        }
+
         for (const sp of sparxList) {
             sp.accum += sp.speed * dt;
             while (sp.accum >= 1) {
                 sp.accum -= 1;
 
-                // Safety net: relocate Sparx if it ever ends up off a walkable border
                 if (!isWalkableBorder(sp.x, sp.y)) {
                     relocateSparxSafely(sp);
                 }
 
-                // Find valid orthogonal walkable border neighbors
                 const dirs = [
                     [1, 0], [-1, 0], [0, 1], [0, -1]
                 ];
@@ -1107,7 +1094,6 @@ function resolveTargetCoordinates(includeFull = false) {
                 }
 
                 if (candidates.length > 0) {
-                    // Prefer not reversing direction unless at a dead end
                     const forward = candidates.filter(c => !(c.x === sp.prevX && c.y === sp.prevY));
                     const next = forward.length > 0
                         ? forward[Math.floor(Math.random() * forward.length)]
@@ -1119,13 +1105,7 @@ function resolveTargetCoordinates(includeFull = false) {
                 }
             }
 
-            // Check collision with player marker
-            if (
-                gameState === "PLAYING" &&
-                player.invulnTimer <= 0 &&
-                Math.abs(sp.x - player.x) <= 1 &&
-                Math.abs(sp.y - player.y) <= 1
-            ) {
+            if (Math.abs(sp.x - player.x) <= 1 && Math.abs(sp.y - player.y) <= 1) {
                 triggerPlayerHit(player.x, player.y);
                 return;
             }
@@ -1139,11 +1119,9 @@ function resolveTargetCoordinates(includeFull = false) {
         qix.angle += dt * 4.5;
         qix.hue = (qix.hue + dt * 160) % 360;
 
-        // Subtle organic velocity wobble like the 1981 arcade AI
         qix.vx += (Math.random() - 0.5) * 45 * dt;
         qix.vy += (Math.random() - 0.5) * 45 * dt;
 
-        // Clamp speed
         const speed = Math.hypot(qix.vx, qix.vy);
         const minSpd = 22, maxSpd = 38;
         if (speed < minSpd) {
@@ -1158,7 +1136,6 @@ function resolveTargetCoordinates(includeFull = false) {
         let nextX = qix.x + qix.vx * dt;
         let nextY = qix.y + qix.vy * dt;
 
-        // Bounce off borders and claimed territories
         const testX = Math.round(nextX + Math.sign(qix.vx) * margin);
         const curY  = Math.round(qix.y);
         if (!inBounds(testX, curY) || grid[idx(testX, curY)] === 1 || grid[idx(testX, curY)] === 2) {
@@ -1173,13 +1150,11 @@ function resolveTargetCoordinates(includeFull = false) {
             nextY = qix.y + qix.vy * dt;
         }
 
-        // Safety clamp inside unclaimed space
         if (inBounds(Math.round(nextX), Math.round(nextY)) && grid[idx(Math.round(nextX), Math.round(nextY))] === 0) {
             qix.x = nextX;
             qix.y = nextY;
         }
 
-        // Record oscillating geometric line endpoints for retro Qix trail
         const span = 8;
         const x1 = qix.x + Math.cos(qix.angle) * span;
         const y1 = qix.y + Math.sin(qix.angle * 1.3) * span;
@@ -1191,7 +1166,6 @@ function resolveTargetCoordinates(includeFull = false) {
             qix.history.pop();
         }
 
-        // Check if any Qix line segment touches the player's active cyan Stix trail (state 3)
         if (player.isDrawing) {
             for (const line of qix.history) {
                 const steps = 10;
@@ -1252,7 +1226,6 @@ function resolveTargetCoordinates(includeFull = false) {
 
         if (gameState !== "PLAYING") return;
 
-        // Determine active directional input
         let dx = 0, dy = 0;
         if (keys.UP) dy = -1;
         else if (keys.DOWN) dy = 1;
@@ -1267,7 +1240,7 @@ function resolveTargetCoordinates(includeFull = false) {
                 if (gameState !== "PLAYING") break;
             }
         } else {
-            player.moveAccumulator = 0.5; // Responsive tap stepping
+            player.moveAccumulator = 0.5;
         }
 
         updateSparx(dt);
@@ -1283,11 +1256,9 @@ function resolveTargetCoordinates(includeFull = false) {
         const cellW = w / GRID_W;
         const cellH = h / GRID_H;
 
-        // Pitch-black 1981 arcade background
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, w, h);
 
-        // Render Grid Cells (Claimed interiors, Safe borders, Active cyan Stix)
         for (let y = 0; y < GRID_H; y++) {
             for (let x = 0; x < GRID_W; x++) {
                 const state = grid[idx(x, y)];
@@ -1295,7 +1266,6 @@ function resolveTargetCoordinates(includeFull = false) {
 
                 if (state === 2) {
                     const pal = TERRITORY_PALETTES[fillColors[idx(x, y)]];
-                    // Retro arcade crosshatch/grid pattern inside claimed areas
                     ctx.fillStyle = ((x + y) % 3 === 0) ? pal.grid : pal.fill;
                 } else if (state === 1) {
                     ctx.fillStyle = "#ffffff";
@@ -1312,7 +1282,7 @@ function resolveTargetCoordinates(includeFull = false) {
             }
         }
 
-        // Render Swirling Geometric Qix Entity
+        // Swirling Geometric Qix Entity
         ctx.save();
         ctx.lineWidth = Math.max(2, cellW * 0.7);
         for (let i = qix.history.length - 1; i >= 0; i--) {
@@ -1326,7 +1296,7 @@ function resolveTargetCoordinates(includeFull = false) {
         }
         ctx.restore();
 
-        // Render Perimeter Sparx Enemies (Rotating Neon Sparks)
+        // Perimeter Sparx Enemies
         const now = performance.now() * 0.015;
         for (const sp of sparxList) {
             const sx = (sp.x + 0.5) * cellW;
@@ -1348,7 +1318,7 @@ function resolveTargetCoordinates(includeFull = false) {
             ctx.restore();
         }
 
-        // Render Fuse / Explosion Spark if hit
+        // Fuse / Explosion Spark
         if (fuseEffect) {
             const fx = (fuseEffect.x + 0.5) * cellW;
             const fy = (fuseEffect.y + 0.5) * cellH;
@@ -1360,17 +1330,17 @@ function resolveTargetCoordinates(includeFull = false) {
             ctx.stroke();
         }
 
-        // Render Glowing Diamond Player Marker
-        const px = (player.x + 0.5) * cellW;
-        const py = (player.y + 0.5) * cellH;
-        const mr = Math.max(6, cellW * 2.1);
-        const blinkHidden = player.invulnTimer > 0 && Math.floor(player.invulnTimer * 12) % 2 === 0;
+        // Glowing Diamond Player Marker (blinks during invulnerability grace period)
+        const showPlayer = player.invulnTimer <= 0 || Math.floor(player.invulnTimer * 14) % 2 === 0;
+        if (showPlayer) {
+            const px = (player.x + 0.5) * cellW;
+            const py = (player.y + 0.5) * cellH;
+            const mr = Math.max(6, cellW * 2.1);
 
-        if (!blinkHidden) {
             ctx.save();
             ctx.translate(px, py);
             ctx.fillStyle = player.isDrawing ? "#00f0ff" : "#ff00aa";
-            ctx.strokeStyle = player.invulnTimer > 0 ? "#00ff66" : "#ffffff";
+            ctx.strokeStyle = "#ffffff";
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.moveTo(0, -mr);
@@ -1383,13 +1353,13 @@ function resolveTargetCoordinates(includeFull = false) {
             ctx.restore();
         }
 
-        // Render Particles
+        // Particles
         for (const p of particles) {
             ctx.fillStyle = p.color;
             ctx.fillRect(p.x * cellW, p.y * cellH, Math.max(3, cellW), Math.max(3, cellH));
         }
 
-        // Render Floating Score Popups
+        // Floating Score Popups
         ctx.font = `${Math.max(11, Math.floor(w * 0.025))}px 'Press Start 2P', monospace`;
         ctx.textAlign = "center";
         for (const pop of popups) {
@@ -1412,7 +1382,7 @@ function resolveTargetCoordinates(includeFull = false) {
     window.addEventListener("resize", resizeCanvas);
 
     /**
-     * Keyboard Controls (Arrows & WASD)
+     * Keyboard Controls (Arrows, WASD, and P/Escape for Pause)
      */
     window.addEventListener("keydown", (e) => {
         const k = e.key.toLowerCase();
@@ -1421,6 +1391,7 @@ function resolveTargetCoordinates(includeFull = false) {
             e.preventDefault();
             return;
         }
+        if (isPaused) return;
         if (["arrowup", "w"].includes(k)) { keys.UP = true; e.preventDefault(); }
         if (["arrowdown", "s"].includes(k)) { keys.DOWN = true; e.preventDefault(); }
         if (["arrowleft", "a"].includes(k)) { keys.LEFT = true; e.preventDefault(); }
@@ -1442,6 +1413,7 @@ function resolveTargetCoordinates(includeFull = false) {
         const dir = btn.dataset.dir;
         const press = (e) => {
             e.preventDefault();
+            if (isPaused) return;
             keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
             keys[dir] = true;
             btn.classList.add("active");
@@ -1459,18 +1431,36 @@ function resolveTargetCoordinates(includeFull = false) {
     });
 
     /**
-     * Direct Canvas Touch/Drag Steering for Mobile
+     * Full-Screen Touch/Swipe Steering for Mobile
      */
-    canvas.addEventListener("touchstart", (e) => {
-        if (e.touches.length > 0) {
-            touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    function findTouchById(touchList, id) {
+        for (let i = 0; i < touchList.length; i++) {
+            if (touchList[i].identifier === id) return touchList[i];
+        }
+        return null;
+    }
+
+    document.addEventListener("touchstart", (e) => {
+        if (gameState !== "PLAYING" || isPaused) return;
+        if (e.target && e.target.closest(".dpad-btn, button, .overlay, .btn-arcade, .btn-small")) {
+            return;
+        }
+        if (activeTouchId === null && e.changedTouches.length > 0) {
+            const touch = e.changedTouches[0];
+            activeTouchId = touch.identifier;
+            touchStartPos = { x: touch.clientX, y: touch.clientY };
         }
     }, { passive: true });
 
-    canvas.addEventListener("touchmove", (e) => {
-        if (!touchStartPos || e.touches.length === 0) return;
-        const dx = e.touches[0].clientX - touchStartPos.x;
-        const dy = e.touches[0].clientY - touchStartPos.y;
+    document.addEventListener("touchmove", (e) => {
+        if (activeTouchId === null || !touchStartPos || gameState !== "PLAYING" || isPaused) return;
+        const touch = findTouchById(e.touches, activeTouchId);
+        if (!touch) return;
+
+        e.preventDefault();
+
+        const dx = touch.clientX - touchStartPos.x;
+        const dy = touch.clientY - touchStartPos.y;
         if (Math.hypot(dx, dy) > 12) {
             keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
             if (Math.abs(dx) > Math.abs(dy)) {
@@ -1478,14 +1468,22 @@ function resolveTargetCoordinates(includeFull = false) {
             } else {
                 keys[dy > 0 ? "DOWN" : "UP"] = true;
             }
-            touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            touchStartPos = { x: touch.clientX, y: touch.clientY };
         }
-    }, { passive: true });
+    }, { passive: false });
 
-    canvas.addEventListener("touchend", () => {
-        keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
-        touchStartPos = null;
-    });
+    function handleGlobalTouchEnd(e) {
+        if (activeTouchId === null) return;
+        const ended = findTouchById(e.changedTouches, activeTouchId);
+        if (ended) {
+            keys.UP = keys.DOWN = keys.LEFT = keys.RIGHT = false;
+            touchStartPos = null;
+            activeTouchId = null;
+        }
+    }
+
+    document.addEventListener("touchend", handleGlobalTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", handleGlobalTouchEnd, { passive: true });
 
     /**
      * UI Button Listeners
